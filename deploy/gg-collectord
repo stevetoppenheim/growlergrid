@@ -1,0 +1,50 @@
+#!/bin/sh
+#
+# FreeBSD / OPNsense rc.d script for the GrowlerGrid collector daemon (v2.0.0).
+# Installed by deploy/install-opnsense.sh to /usr/local/etc/rc.d/gg-collectord.
+# Manual use:
+#   service gg-collectord enable
+#   service gg-collectord start | stop | restart | status
+#
+# Runs as root: enforce.mode "pfctl" needs root to load the pf table and kill
+# states. The daemon opens no network sockets.
+#
+# PROVIDE: gg_collectord
+# REQUIRE: NETWORKING syslogd
+# KEYWORD: shutdown
+
+# rc.subr reads name/rcvar/command/command_args/required_files/start_precmd.
+# shellcheck disable=SC1091,SC2034
+. /etc/rc.subr
+
+name="gg_collectord"
+rcvar="gg_collectord_enable"
+
+load_rc_config $name
+
+: "${gg_collectord_enable:="NO"}"
+: "${gg_collectord_config:="/usr/local/etc/growlergrid/config.json"}"
+: "${gg_collectord_python:="/usr/local/bin/python3"}"
+: "${gg_collectord_script:="/usr/local/sbin/gg-collectord.py"}"
+
+pidfile="/var/run/gg-collectord.pid"
+command="/usr/sbin/daemon"
+# -r restart on crash, -P supervisor pidfile, -S/-T send stdout/stderr to syslog
+command_args="-r -S -T gg-collectord -P ${pidfile} ${gg_collectord_python} ${gg_collectord_script} --config ${gg_collectord_config}"
+required_files="${gg_collectord_config} ${gg_collectord_script}"
+start_precmd="${name}_precmd"
+
+gg_collectord_precmd()
+{
+	# Refuse to start on an invalid config (exit 2). Exit 3 only means a log
+	# source is missing or unrecognised: start anyway, the daemon alerts on it.
+	"${gg_collectord_python}" "${gg_collectord_script}" --config "${gg_collectord_config}" --check >/dev/null 2>&1
+	rc=$?
+	if [ ${rc} -eq 2 ]; then
+		echo "gg-collectord: invalid config ${gg_collectord_config}; run: ${gg_collectord_script} --config ${gg_collectord_config} --check"
+		return 1
+	fi
+	return 0
+}
+
+run_rc_command "$1"

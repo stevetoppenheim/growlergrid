@@ -1,4 +1,5 @@
 {
+  "_comment": "GrowlerGrid 2.0.0 example. Copy to /usr/local/etc/growlergrid/config.json. Put YOUR admin/VPN/monitoring public IPs and your upstream DNS/NTP servers in whitelist. Delete sources you do not have. See README and docs/ARTEX-ASSESSMENT.md.",
   "blocklist_path": "/usr/local/etc/growlergrid/blocklist.txt",
   "ring_path": "/var/log/growlergrid/decisions.log",
   "ring_max_bytes": 5242880,
@@ -7,11 +8,35 @@
   "whitelist": ["203.0.113.0/24"],
   "tiers": [900, 3600, 21600, 86400, 259200, 604800],
   "max_horizon": 2592000,
-  "flush_interval": 10,
-  "poll_interval": 2,
+  "forget_after": 2592000,
+  "max_rows": 200000,
+  "flush_interval": 30,
+  "poll_interval": 1,
+  "max_lines_per_poll": 50000,
+  "asn_db": "",
+  "policy": {
+    "ban_threshold": 3.0,
+    "score_window": 600,
+    "weak_max_ban": 3600,
+    "fanout_threshold": 12,
+    "http_rate_threshold": 600,
+    "dist_spray_sources": 5,
+    "spray_lockdown": true,
+    "prefix_min_hosts": 4,
+    "breaker_max_weak_bans": 200,
+    "asn_watch": []
+  },
+  "enforce": {
+    "mode": "pfctl",
+    "table": "GrowlerGrid_Block",
+    "pfctl_path": "/sbin/pfctl",
+    "kill_states": true
+  },
   "sources": [
     {"path": "/var/log/growlergrid/decoy.log", "source": "decoy"},
     {"path": "/var/log/suricata/eve.json", "source": "suricata"},
-    {"path": "/var/log/filter/latest.log", "source": "firewall"}
+    {"path": "/var/log/filter/latest.log", "source": "firewall"},
+    {"path": "/var/log/audit/latest.log", "source": "auth"},
+    {"path": "/var/log/haproxy/latest.log", "source": "http"}
   ]
 }

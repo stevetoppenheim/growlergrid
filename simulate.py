@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""High-volume simulation / stress test of the GrowlerGrid engine.
+"""High-volume simulation / stress test of the GrowlerGrid engine (safety invariants).
+
+For the ARTEX attack simulation and release gate, see simulate_artex.py.
 
 This is an honest, runnable simulation -- NOT a claim of testing on real
 OPNsense hardware. It drives the pure engine with a large synthetic attack
@@ -9,6 +11,8 @@ stream and asserts the safety invariants hold under load:
   INV-2  the ring log never exceeds its hard cap
   INV-3  every emitted IP is a syntactically valid public IP
   INV-4  expired bans decay out (table does not grow without bound)
+         (offence memory is kept for forget_after, 30 days by default, then
+         dropped; the +100 day check below covers both)
   INV-5  the blocklist file is always parseable (atomic writes never torn)
 """
 import ipaddress
@@ -77,7 +81,7 @@ def run(events: int = EVENTS) -> None:
                     addr = ipaddress.ip_address(ln)       # INV-5 parseable
                     assert not col.whitelist.contains(ln), ln   # INV-1
                     assert addr.is_global or not (addr.is_private), ln  # INV-3
-            assert count == len(col.table.active(now))
+            assert count == len(col.emitted(now))
 
     # Fast-forward far into the future: everything must decay (INV-4)
     col.table.decay(now + 100 * 24 * 3600)

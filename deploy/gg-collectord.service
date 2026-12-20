@@ -1,0 +1,45 @@
+[Unit]
+# GrowlerGrid 2.0.0 - systemd unit for running the collector on a separate
+# Linux decoy host (optional), in enforce mode "file". On OPNsense itself use
+# deploy/install-opnsense.sh (rc.d script) instead.
+#
+# systemd creates /var/lib/growlergrid and /var/log/growlergrid owned by the
+# dynamic service user. Point the config at them:
+#   "blocklist_path": "/var/lib/growlergrid/blocklist.txt",
+#   "state_path":     "/var/lib/growlergrid/offsets.json",
+#   "table_path":     "/var/lib/growlergrid/bantable.json",
+#   "ring_path":      "/var/log/growlergrid/decisions.log",
+#   "enforce": {"mode": "file"}
+# and keep the program in /opt/growlergrid and the config in /etc/growlergrid.
+Description=GrowlerGrid collector daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/growlergrid/gg-collectord.py --config /etc/growlergrid/config.json
+Restart=on-failure
+RestartSec=5
+# Hardening: least privilege, no new privileges, read-only system.
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0027
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# Writable state and logs, created and owned by systemd for the dynamic user;
+# the config directory is read-only:
+StateDirectory=growlergrid
+StateDirectoryMode=0750
+LogsDirectory=growlergrid
+LogsDirectoryMode=0750
+ConfigurationDirectory=growlergrid
+# No outbound network is needed by the collector itself:
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

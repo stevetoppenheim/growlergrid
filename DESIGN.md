@@ -1,6 +1,6 @@
 # Reactive Network Defense on OPNsense: a Growler-style detect / respond / attribute design
 
-Nov 19, 2026
+Nov 19, 2026 · updated Dec 20, 2026 for v2.0.0 (ARTEX-hardened; see [docs/ARTEX-ASSESSMENT.md](docs/ARTEX-ASSESSMENT.md))
 
 ## The concept, and the one part of it to change
 
@@ -50,7 +50,7 @@ This is the most faithful Growler loop, and it is built entirely from two things
 
 ## Option 2: the Decoy Grid / Tarpit (deception + cost-imposition)
 
-Where Option 1 watches your real services, this one puts out *fake emitters*: decoy services that exist only to be attacked. It is the towed-decoy / expendable-decoy side of EW: something that deliberately radiates to attract the shot, reveal the shooter, and waste its munitions. Its defining advantage is attribution so clean it needs no interpretation: **nothing legitimate ever touches a decoy, so every single hit is, by definition, a confirmed hostile with no false positives.** That is the opposite of Option 1's signature-tuning problem, and it is why the two belong together.
+Where Option 1 watches your real services, this one puts out *fake emitters*: decoy services that exist only to be attacked. It is the towed-decoy / expendable-decoy side of EW: something that deliberately radiates to attract the shot, reveal the shooter, and waste its munitions. Its defining advantage is attribution so clean it needs no interpretation: **nothing legitimate has a reason to touch a decoy, so a hit is high-confidence evidence of a hostile visitor.** That is the opposite of Option 1's signature-tuning problem, and it is why the two belong together.
 
 **Step one, move the real services and bait the old ports.** Put your real SSH on a non-standard port and let the bots keep hammering 22. Anything that connects to port 22 is now either lost or hostile, and it walks straight into a tarpit.
 
@@ -70,7 +70,7 @@ This is the honest version of "attack back": you are not touching the attacker's
 3. It adds that IP to an OPNsense firewall alias / pf table that your WAN rules drop: an instant, high-confidence ban.
 4. If you run CrowdSec from Option 1, feed the decoy log to it instead; the ban then propagates through the bouncer *and* can be reported to the community.
 
-**Pros:** essentially zero false positives, so bans are safe to make instantly and automatically; catches novel and zero-day *scanning* that trips no Suricata signature; tiny footprint (endlessh-go runs in ~10 MB); imposes real, measurable cost on the attacker; zero risk to production traffic because the decoys are isolated.
+**Pros:** near-zero false positives, so bans are safe to make instantly and automatically; catches novel and zero-day *scanning* that trips no Suricata signature; tiny footprint (endlessh-go runs in ~10 MB); imposes real, measurable cost on the attacker; zero risk to production traffic because the decoys are isolated.
 
 **Cons:** it only catches attackers who touch the bait, so it complements Option 1's inspection of real traffic rather than replacing it; any honeypot above the simplest tarpit must be carefully isolated so it can't be abused as a stepping-stone; and a pure tarpit tells you an IP is hostile but little about intent unless you add the honeypot layer.
 
@@ -93,14 +93,14 @@ This is the "log the attackers with proof of where they originate" requirement: 
 
 ## Which to pick, and why they're one system
 
-Run both, layered. They cover each other's blind spots: Option 1 inspects your *real* traffic but depends on rules and can false-positive; Option 2 has perfect precision but only sees attackers who touch the bait. Together you get signature detection, behavioral correlation, global threat intel, zero-false-positive decoys, and cost-imposition, all funneling into one pf block table and one proof store. If you must sequence it, build Option 1 first (it protects real services from day one) and add Option 2 once the sensor-shooter loop is solid.
+Run both, layered. They cover each other's blind spots: Option 1 inspects your *real* traffic but depends on rules and can false-positive; Option 2 has near-perfect precision but only sees attackers who touch the bait. Together you get signature detection, behavioral correlation, global threat intel, high-confidence decoys, and cost-imposition, all funneling into one pf block table and one proof store. If you must sequence it, build Option 1 first (it protects real services from day one) and add Option 2 once the sensor-shooter loop is solid.
 
 | Dimension | Option 1: Sensor-Shooter | Option 2: Decoy / Tarpit |
 | --- | --- | --- |
 | Growler analog | ES receiver + jammer + datalink | Towed / expendable decoy |
 | Core tools | Suricata + CrowdSec (native OPNsense) | endlessh-go / tarpitd.py (+ optional honeypot) |
 | Detects | Exploit content + attack behavior on real traffic | Anyone who touches a fake service |
-| False positives | Possible until tuned (run IDS first) | Essentially zero by design |
+| False positives | Possible until tuned (run IDS first) | Near zero by design |
 | Catches novel / zero-day | Only if it trips a rule or scenario | Yes, any scan of the bait |
 | Compute cost | High in inline IPS mode (4-core, ≥4 GB) | Tiny (~10 MB for endlessh-go) |
 | Risk to production | Misconfigured IPS can drop good traffic | None if decoys are isolated |
@@ -166,7 +166,7 @@ The single rule that keeps all of this lawful: **everything acts only on traffic
 
 - **No hacking back.** The CFAA bars accessing another computer without authorization and has no private self-defense exception. U.S. DOJ guidance (CCIPS) has consistently warned victims not to hack back, and the 2022 CFAA charging policy that protects good-faith security research explicitly offers *no* safe harbor for it. The August 12, 2026 federal "active cyber response" program is a narrow, vetted, government-authorized channel aimed at foreign cyber-criminal organizations, not a license for a private operator, and not something you opt into through a firewall.
 - **What *is* fine, actively:** drop and blackhole hostile IPs; tarpit and waste their resources on your own box; deceive them with decoys; file abuse reports to the upstream provider using your enriched logs; share indicators to a community blocklist; and hand evidence to law enforcement.
-- **Don't hurt yourself:** always whitelist your own admin and RFC1918 ranges; prefer banning single IPs over wide ranges that could catch legitimate users; keep honeypots low-interaction and network-isolated so a decoy can never be used as a pivot.
+- **Don't hurt yourself:** always whitelist your own admin and RFC1918 ranges; prefer banning single IPs over wide ranges that could catch legitimate users (GrowlerGrid v2 only widens to a /24 or /48 on strong evidence from several hosts, never over your whitelist, for at most 24 h); keep honeypots low-interaction and network-isolated so a decoy can never be used as a pivot.
 - **Data retention and privacy:** captured packets and logs can contain personal data, so set an explicit retention window, restrict access to the evidence store, and dispose of it on schedule. It is worth a quick check against any logging/GDPR obligations that apply to you.
 - **If you ever think you need to go offensive,** that is a conversation with legal counsel and law enforcement, not a configuration change. For almost every real-world case, detect → deny → attribute → report → share gets you the outcome you actually want: the attack stops, you have proof, and the attacker pays a cost.
 
@@ -179,39 +179,34 @@ The moving parts:
 - **Suricata (native):** IDS/IPS on WAN, the sensor. Native OPNsense feature, auto-updating rules.
 - **CrowdSec (`os-crowdsec`, native plugin):** behavioral detection + the community blocklist, consumed and contributed.
 - **An isolated decoy host** running an existing, battle-tested tarpit (`endlessh-go`) and optionally a low-interaction honeypot. Not on the firewall itself.
-- **The GrowlerGrid collector:** one stdlib-only Python daemon (`gg-collectord.py`) that reads the decoy/Suricata/firewall logs, maintains a progressive ban table, and writes a plain blocklist file.
-- **A native OPNsense URL-table alias** that ingests that blocklist file, dropped by one WAN rule.
+- **The GrowlerGrid collector (v2):** one stdlib-only Python daemon (`gg-collectord.py` + `growlergrid.py`) that reads the decoy, Suricata, firewall, authentication and web/API logs, scores the evidence per source, maintains a progressive ban table with offence memory, and writes the blocklist.
+- **A native OPNsense "External (advanced)" alias** that the collector loads directly with `pfctl`, dropped by one inbound floating rule, plus one outbound rule that stops callbacks to banned hosts. (v1's URL-table alias still works in `file` mode, but it only refreshes on a schedule.)
 
-Data flow: attacker hits a real service or a decoy → the event lands in a log → the collector escalates that IP's ban and rewrites the blocklist atomically → OPNsense re-reads the alias on its refresh interval → the WAN rule drops the IP. CrowdSec runs in parallel for signatured/behavioral traffic and the global feed. Nothing in this loop makes an outbound connection, and no component writes to another's files.
+Data flow: attacker hits a real service or a decoy → the event lands in a log → the collector adds the evidence to that source's sliding-window score → when the score crosses the threshold it bans the source, rewrites the blocklist atomically, replaces the pf table and kills the attacker's existing states, all within about a second → the WAN rule drops the source. Repeat offenders get longer bans; hostile hosts clustered in one /24 or /48 escalate to a prefix ban. CrowdSec runs in parallel for its own scenarios and the global feed. The collector never makes a network connection; it runs only the local `pfctl` binary.
 
-**Why it is self-maintaining:** rules auto-update (Suricata, CrowdSec); the decision log is a byte-capped ring that trims itself (no logrotate); the ban table decays on its own and persists across reboots; the blocklist is regenerated from live state every cycle; and bans have a hard horizon so reassigned or botnet-victim IPs always clear themselves. There is nothing to prune, rotate, or flush by hand.
+**Detection model (v2).** Evidence is weighted and classed as strong (needs a completed TCP session: decoy hit, failed login, HTTP response, TCP Suricata alert) or weak (spoofable: a blocked packet, a UDP alert). A ban needs a score of 3 within 10 minutes: one decoy hit, one severity-1 TCP alert, three failed logins, or a burst of 401/403s or 404 enumeration. Honey paths (secrets, VCS metadata, backups, debug endpoints that no visitor requests) score 1.5 from a scripted client and only like a 404 from a browser User-Agent, so a hostile web page cannot use visitors' browsers to frame them. Bonuses are added for fan-out (one source probing many ports or hosts), password spraying (many usernames from one source, or one username from many sources), request velocity, and automation user agents (a weak hint only). Weak-only evidence cannot ban except through fan-out; such bans last at most an hour, and a circuit breaker limits them during floods (with a small per-minute budget for sources that keep scanning through it). Spray-lockdown bans are fixed at 15 minutes and never escalate.
+
+**Why it is self-maintaining:** rules auto-update (Suricata, CrowdSec); the decision log is a byte-capped ring that trims itself (no logrotate); the ban table decays on its own, remembers offenders for 30 days and then forgets them, and persists across reboots; every in-memory structure has a hard cap; the blocklist is regenerated from live state; and an hourly health check raises an alert if any log source goes missing or stops being recognised. There is nothing to prune, rotate, or flush by hand.
 
 ## Security posture & threat model
 
 The design is **fail-closed and inward-only**. Each guardrail maps to a concrete failure it prevents:
 
-- **Never ban yourself.** RFC1918, loopback, and link-local ranges are always whitelisted, plus any admin CIDRs you add. A whitelisted address can never reach the blocklist, even on malformed input. (Prevents locking yourself out of management.)
-- **No outbound from the collector.** The daemon opens no sockets; it only reads local logs and writes two local files. (Prevents the core from being a data-exfiltration or callback vector.)
-- **Atomic output.** The blocklist is written to a temp file and `os.replace`d. (Prevents OPNsense ever ingesting a half-written list and dropping or passing the wrong traffic.)
+- **Never ban yourself.** Private, loopback, link-local, ULA, CGNAT, documentation, reserved and multicast ranges (including IPv4-mapped IPv6 forms) can never be banned, and neither can any admin CIDR you add; a prefix ban that would overlap them is refused. (Prevents locking yourself out of management.)
+- **Spoofed evidence is weak.** A blocked packet can carry a forged source, so it never bans alone except through fan-out, and those bans are short and rate-limited. (Prevents an attacker from forging packets "from" your DNS resolver to make you ban it.)
+- **Hostile log content is contained.** Lines are length-capped, parsed in linear time, anchored to daemon-written fields (an attacker-chosen username cannot frame another IP), and fuzzed. (Prevents log injection and regex denial of service.)
+- **No outbound from the collector.** The daemon opens no sockets; it reads local logs, writes local files, and runs the local `pfctl` with a fixed argument list and no shell. (Prevents the core from being an exfiltration, callback or command-injection vector.)
+- **Atomic output.** The blocklist is written to a temp file and `os.replace`d, and pf is loaded with an atomic table replace. (Prevents OPNsense ever loading a half-written list.)
 - **Isolated decoy.** The tarpit/honeypot runs on a separate host with egress filtering, never on the firewall. (Prevents a decoy being used as a pivot into your network.)
-- **Least privilege.** The systemd unit ships with `NoNewPrivileges`, `ProtectSystem=strict`, and a minimal writable-paths list; the rc.d service is scoped similarly. (Limits blast radius if the daemon is ever exploited.)
-- **Bounded persistence.** The ring log cannot grow past its cap and the ban table cannot grow without bound. (Prevents disk-exhaustion as a denial-of-service against your own firewall.)
+- **Unadvertised decoy.** Never publish or link the decoy's address. Email link scanners and crawlers fetch whatever they are sent, so a published decoy address lets an attacker steer them into a touch. (Such touches ban locally but are never shared: shared reports require failed logins that continue through repeated bans.)
+- **Strict sharing.** `--report` exports (AbuseIPDB, CrowdSec, plain list) contain only addresses that kept failing logins through 5+ bans in a day (or 4+ with 6+ failures), evidence no third party can forge or steer. Release gates G16 (no innocent exported) and G17 (persistent brute-forcers exported) check it.
+- **Least privilege.** The systemd unit (Linux decoy host) runs unprivileged with `NoNewPrivileges`, `ProtectSystem=strict` and no network address families. On OPNsense the daemon needs root only to load pf. State files are 0600, written with `O_NOFOLLOW`. (Limits blast radius if the daemon is ever exploited.)
+- **Bounded everything.** The ring log, ban table, scoring state and emitted list all have hard caps, and spoofable-only state lives in its own pool so a flood cannot evict real evidence. (Prevents memory or disk exhaustion as a denial of service against your own firewall.)
 
-Residual risks stated honestly: signature/behavioral detection still misses genuinely novel attacks that trip no rule and touch no decoy; a source IP proves the proximate emitter, not the human; and no system is provably hole-free. The design minimizes, not eliminates, these.
+Residual risks stated honestly: an attacker with an unlimited supply of unrelated clean addresses that each stay under every threshold is not stopped by GrowlerGrid alone; a source IP proves the proximate emitter, not the human; and no system is provably hole-free. The design minimizes, not eliminates, these.
 
 ## What was tested here vs. what you must test on your box
 
-**Tested in development (real, automated, reproducible):** the engine ships with an 18-case `unittest` suite and a 200,000-event stress simulation, both passing. The simulation processed 168,385 hostile events, correctly refused all 31,615 whitelisted hits, held the ring log to 849,668 bytes under its 1,048,576-byte cap, kept every emitted entry a valid public IP, and decayed all bans to zero once attacks stopped. Run them yourself with `python3 -m unittest -v` and `python3 simulate.py`.
+**Tested in development (real, automated, reproducible):** see [TESTING.md](TESTING.md) for the full list and the latest numbers. In short: 113 unit tests, the 200,000-event safety simulation, the adaptive ARTEX barrage simulation with 17 release gates at 1x and 2x intensity, a soak test of the real daemon process, a 20-step lifecycle check of the real daemon, a 300,000-line parser fuzzer, regex-DoS timing tests, bandit and shellcheck, and a sandboxed run of the installer (fresh install and v1→v2 upgrade).
 
-**Cannot be tested from a development environment; you must run these on real OPNsense/FreeBSD hardware.** This is the honest boundary: there is no OPNsense kernel, netmap, or pf here, so the integration must be validated on your box. The acceptance checklist:
-
-| # | Acceptance test | Pass criterion |
-| --- | --- | --- |
-| 1 | Suricata IDS mode on WAN for 72h | Alerts populate; no legitimate traffic dropped |
-| 2 | CrowdSec bouncer bans a test IP | IP appears in the pf table and is dropped |
-| 3 | Collector writes blocklist from a decoy hit | Your real test IP lands in the alias within one refresh |
-| 4 | URL-table alias + WAN drop rule | Blocked IP cannot reach any service; you still can |
-| 5 | Reboot the firewall | Active bans survive (table persisted); no unblock gap |
-| 6 | Admin IP / RFC1918 under attack simulation | Never banned; management stays reachable |
-| 7 | Run for 7 days | Ring log stays capped; disk flat; no manual maintenance |
-| 8 | Suricata IDS→IPS cutover in a window | No legitimate service interrupted after tuning |
+**Cannot be tested from a development environment; you must run these on real OPNsense/FreeBSD hardware.** There is no OPNsense kernel, netmap or pf here, so the integration must be validated on your box. The acceptance checklist is in [TESTING.md](TESTING.md), and the step-by-step build is in [docs/INSTALL-OPNSENSE.md](docs/INSTALL-OPNSENSE.md).
